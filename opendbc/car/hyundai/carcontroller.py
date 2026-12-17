@@ -48,6 +48,15 @@ FAST_HANDOFF_CARS = (CAR.KIA_CARNIVAL_4TH_GEN,)
 DRIVER_TORQUE_HOLD_FRAMES = 20  # 0.2 s at 100 Hz
 DRIVER_TORQUE_IMMEDIATE = 350  # at or above this, react without waiting
 
+# Low speed smoothing of the angle command: speeds (m/s) and filter time constants (s)
+ANGLE_SMOOTHING = ([5, 10, 20], [0.2, 0.1, 0.0])
+# With the default, the command trails the request by more than controlsd's 2.5 deg "steering limited" threshold whenever
+# the request moves faster than ~12 deg/s, so ordinary low speed turns count as limited and the wheel turns in late
+# (seen on a Carnival at 13 mph). This keeps it within 2.5 deg up to ~50 deg/s above 10 mph, and leaves the default
+# below 4.5 mph, where the request is noisiest. The lateral accel and jerk limits still apply after it.
+ANGLE_SMOOTHING_FAST = ([2, 4.5, 10, 20], [0.2, 0.05, 0.025, 0.0])
+FAST_ANGLE_SMOOTHING_CARS = (CAR.KIA_CARNIVAL_4TH_GEN,)
+
 
 def get_baseline_safety_cp():
   from opendbc.car.hyundai.interface import CarInterface
@@ -147,6 +156,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     self.packer = CANPacker(dbc_names[Bus.pt])
     self.angle_limit_counter = 0
     self.angle_filter = FirstOrderFilter(0.0, 0.2, DT_CTRL)
+    self.angle_smoothing = ANGLE_SMOOTHING_FAST if CP.carFingerprint in FAST_ANGLE_SMOOTHING_CARS else ANGLE_SMOOTHING
 
     # Vehicle model used for lateral limiting
     self.VM = VehicleModel(CP)
@@ -185,7 +195,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       v_ego_raw = CS.out.vEgoRaw
       desired_angle = float(np.clip(actuators.steeringAngleDeg, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX, self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
 
-      self.angle_filter.update_alpha(float(np.interp(CS.out.vEgo, [5, 10, 20], [0.2, 0.1, 0.0])))
+      self.angle_filter.update_alpha(float(np.interp(CS.out.vEgo, *self.angle_smoothing)))
       desired_angle = self.angle_filter.update(desired_angle)
 
       apply_angle = apply_steer_angle_limits_vm(desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive, self.params, self.VM)
