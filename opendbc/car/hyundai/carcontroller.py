@@ -57,6 +57,13 @@ ANGLE_SMOOTHING = ([5, 10, 20], [0.2, 0.1, 0.0])
 ANGLE_SMOOTHING_FAST = ([2, 4.5, 10, 20], [0.2, 0.05, 0.025, 0.0])
 FAST_ANGLE_SMOOTHING_CARS = (CAR.KIA_CARNIVAL_4TH_GEN,)
 
+# Angle steering cars that ask the EPS for full strength at speed when the driver is not steering. At the default 0.85
+# the Carnival's wheel reached only about 87% of the commanded angle in curves above 30 mph (self-aligning torque),
+# so the van turned less than requested and drifted toward the outside of curves. Full strength fades in from
+# 20 to 25 mph; the driver torque breakpoints and the handoff are unchanged.
+FULL_STRENGTH_CARS = (CAR.KIA_CARNIVAL_4TH_GEN,)
+FULL_STRENGTH_SPEEDS = (8.9, 11.2)  # m/s
+
 
 def get_baseline_safety_cp():
   from opendbc.car.hyundai.interface import CarInterface
@@ -76,9 +83,12 @@ class DriverTorqueHold:
     return low if low > 0 else high if high < 0 else 0.0
 
 
-def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, fast_handoff=False):
+def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, fast_handoff=False, full_strength=False):
   if lat_active:
-    ceiling = np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
+    if full_strength:
+      ceiling = np.interp(v_ego, [0.5, 1.5, *FULL_STRENGTH_SPEEDS], [1.0, 0.85, 0.85, 1.0])
+    else:
+      ceiling = np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
     shelf = np.interp(v_ego, [2, 11], [0.45, 0.6])
     floor = np.interp(v_ego, [2, 22], [0.1, 0.3])
     bp1 = np.interp(v_ego, [2, 11], [75, 125])
@@ -208,7 +218,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       fast_handoff = self.car_fingerprint in FAST_HANDOFF_CARS
       held_torque = self.driver_torque_hold.update(CS.out.steeringTorque)
       driver_torque = held_torque if fast_handoff else CS.out.steeringTorque
-      apply_torque = compute_torque_reduction_gain(driver_torque, v_ego_raw, CC.latActive, self.apply_torque_last, fast_handoff=fast_handoff)
+      apply_torque = compute_torque_reduction_gain(driver_torque, v_ego_raw, CC.latActive, self.apply_torque_last, fast_handoff=fast_handoff,
+                                                   full_strength=self.car_fingerprint in FULL_STRENGTH_CARS)
       apply_steer_req = CC.latActive and apply_torque != 0
 
       # Failsafe if we detected we'd violate safety
