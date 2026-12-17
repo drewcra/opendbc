@@ -1,3 +1,5 @@
+from collections import deque
+
 import numpy as np
 from opendbc.car.vehicle_model import VehicleModel
 from opendbc.car.common.filter_simple import FirstOrderFilter
@@ -38,13 +40,34 @@ CANCEL_BUTTON_DELAY_FRAMES = 10
 MAX_ANGLE_RATE = 5
 ANGLE_SAFETY_BASELINE_MODEL = "KIA_SPORTAGE_HEV_2026"
 
+# Angle steering cars that use the faster override handoff in compute_torque_reduction_gain, together with DriverTorqueHold
+FAST_HANDOFF_CARS = (CAR.KIA_CARNIVAL_4TH_GEN,)
+
+# With no hands on the wheel, the Carnival's torque sensor still shows bursts of up to ~300 units in curves, mostly
+# under 0.2 s (route e9b34549be6362b9/00000012--1c6923f79f). Real steering inputs last longer or are much stronger.
+DRIVER_TORQUE_HOLD_FRAMES = 20  # 0.2 s at 100 Hz
+DRIVER_TORQUE_IMMEDIATE = 350  # at or above this, react without waiting
+
 
 def get_baseline_safety_cp():
   from opendbc.car.hyundai.interface import CarInterface
   return CarInterface.get_non_essential_params(ANGLE_SAFETY_BASELINE_MODEL)
 
 
-def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain):
+class DriverTorqueHold:
+  """Ignores short torque bursts: returns the part of the torque held in one direction for DRIVER_TORQUE_HOLD_FRAMES."""
+  def __init__(self):
+    self.samples = deque([0.0] * DRIVER_TORQUE_HOLD_FRAMES, maxlen=DRIVER_TORQUE_HOLD_FRAMES)
+
+  def update(self, steering_torque):
+    self.samples.append(steering_torque)
+    if abs(steering_torque) >= DRIVER_TORQUE_IMMEDIATE:
+      return steering_torque
+    low, high = min(self.samples), max(self.samples)
+    return low if low > 0 else high if high < 0 else 0.0
+
+
+def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, fast_handoff=False):
   if lat_active:
     ceiling = np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
     shelf = np.interp(v_ego, [2, 11], [0.45, 0.6])
@@ -53,6 +76,13 @@ def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain)
     bp2 = np.interp(v_ego, [2, 11], [125, 150])
     bp3 = np.interp(v_ego, [2, 11], [175, 275])
     bp4 = np.interp(v_ego, [2, 22], [400, 700])
+    if fast_handoff:
+      # Yield sooner once the driver is clearly steering. Curve from Aron613's Palisade LX3 port (palisade-lx3-hda2).
+      # Ceiling, shelf, bp1, bp2 and the ramp rates are unchanged, so light torque on the wheel behaves as before.
+      # The min() keeps this at or below the default curve at every speed and torque.
+      floor = 0.1
+      bp3 = min(np.interp(v_ego, [2, 11], [205, 225]), bp3)
+      bp4 = np.interp(v_ego, [2, 22], [290, 420])
     target = np.interp(abs(steering_torque), [bp1, bp2, bp3, bp4], [ceiling, shelf, shelf, floor])
 
   else:
@@ -125,6 +155,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     self.accel_last = 0
     self.apply_torque_last = 0
+    self.driver_torque_hold = DriverTorqueHold()
     self.car_fingerprint = CP.carFingerprint
     self.last_button_frame = 0
     self.cancel_counter = 0
@@ -164,7 +195,10 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       #   apply_angle = apply_steer_angle_limits_vm(apply_angle or desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive,
       #                                             self.params, self.BASELINE_VM)
 
-      apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive, self.apply_torque_last)
+      fast_handoff = self.car_fingerprint in FAST_HANDOFF_CARS
+      held_torque = self.driver_torque_hold.update(CS.out.steeringTorque)
+      driver_torque = held_torque if fast_handoff else CS.out.steeringTorque
+      apply_torque = compute_torque_reduction_gain(driver_torque, v_ego_raw, CC.latActive, self.apply_torque_last, fast_handoff=fast_handoff)
       apply_steer_req = CC.latActive and apply_torque != 0
 
       # Failsafe if we detected we'd violate safety
