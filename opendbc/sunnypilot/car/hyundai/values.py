@@ -37,7 +37,8 @@ class HyundaiAngleSteeringModel:
   KIA_SORENTO_HEV_4TH_LFA2 = 8
   GENESIS_GV70_E_2ND_GEN = 9
   HYUNDAI_AZERA_HEV_7TH = 10
-  KIA_CARNIVAL_4TH_GEN = 11
+  HYUNDAI_PALISADE_LX3 = 11      # reserved for the Palisade LX3 port, not mapped to a platform here
+  KIA_CARNIVAL_4TH_GEN = 12
 
 
 # Mapping from CAR platform name → angle steering model ID.

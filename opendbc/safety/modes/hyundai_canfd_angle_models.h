@@ -28,7 +28,8 @@ enum {
   HYUNDAI_ANGLE_MODEL_KIA_SORENTO_HEV_4TH_LFA2, // 8
   HYUNDAI_ANGLE_MODEL_GENESIS_GV70_E_2ND_GEN,    // 9
   HYUNDAI_ANGLE_MODEL_HYUNDAI_AZERA_HEV_7TH,     // 10
-  HYUNDAI_ANGLE_MODEL_KIA_CARNIVAL_4TH_GEN,      // 11
+  HYUNDAI_ANGLE_MODEL_HYUNDAI_PALISADE_LX3,      // 11
+  HYUNDAI_ANGLE_MODEL_KIA_CARNIVAL_4TH_GEN,      // 12
 
   HYUNDAI_ANGLE_MODEL_COUNT,  // must be last — used for bounds checking
 };
@@ -130,7 +131,15 @@ static const AngleSteeringParams *hyundai_get_angle_params(uint8_t model_id) {
       .wheelbase = 2.895,
     },
 
-    // [11] KIA_CARNIVAL_4TH_GEN (HDA II / hybrid, angle steering) — wb=3.09, sr=14.23, centerToFront=0.4*wb
+    // [11] HYUNDAI_PALISADE_LX3 — wb=2.97, sr=14.3. Values from Aron613/opendbc palisade-lx3-hda2, kept at the same ID so
+    // this branch stays compatible with that port. No platform in this branch maps to it.
+    [HYUNDAI_ANGLE_MODEL_HYUNDAI_PALISADE_LX3] = {
+      .slip_factor = -0.0005647415830223231,
+      .steer_ratio = 14.3,
+      .wheelbase = 2.97,
+    },
+
+    // [12] KIA_CARNIVAL_4TH_GEN (HDA II / hybrid, angle steering) — wb=3.09, sr=14.23, centerToFront=0.4*wb
     [HYUNDAI_ANGLE_MODEL_KIA_CARNIVAL_4TH_GEN] = {
       .slip_factor = -0.0005428097785959385,
       .steer_ratio = 14.23,
