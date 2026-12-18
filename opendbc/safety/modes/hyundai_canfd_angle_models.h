@@ -139,10 +139,13 @@ static const AngleSteeringParams *hyundai_get_angle_params(uint8_t model_id) {
       .wheelbase = 2.97,
     },
 
-    // [12] KIA_CARNIVAL_4TH_GEN (HDA II / hybrid, angle steering) — wb=3.09, sr=14.23, centerToFront=0.4*wb
+    // [12] KIA_CARNIVAL_4TH_GEN (HDA II / hybrid, angle steering) — wb=3.09, sr=17.5, centerToFront=0.4*wb
+    // Why sr=17.5 and not the factory 14.23: the learned ratio on this car is 17.4-18.5, and these limits convert
+    // angle to lateral accel with this ratio, so 14.23 made them about 22% stricter than intended in curves.
+    // 17.5 stays just under the learned value. Must match CarSpecs steerRatio for KIA_CARNIVAL_4TH_GEN in values.py.
     [HYUNDAI_ANGLE_MODEL_KIA_CARNIVAL_4TH_GEN] = {
       .slip_factor = -0.0005428097785959385,
-      .steer_ratio = 14.23,
+      .steer_ratio = 17.5,
       .wheelbase = 3.09,
     },
   };

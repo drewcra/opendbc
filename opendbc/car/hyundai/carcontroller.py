@@ -57,12 +57,25 @@ ANGLE_SMOOTHING = ([5, 10, 20], [0.2, 0.1, 0.0])
 ANGLE_SMOOTHING_FAST = ([2, 4.5, 10, 20], [0.2, 0.05, 0.025, 0.0])
 FAST_ANGLE_SMOOTHING_CARS = (CAR.KIA_CARNIVAL_4TH_GEN,)
 
-# Angle steering cars that ask the EPS for full strength at speed when the driver is not steering. At the default 0.85
-# the Carnival's wheel reached only about 87% of the commanded angle in curves above 30 mph (self-aligning torque),
-# so the van turned less than requested and drifted toward the outside of curves. Full strength fades in from
-# 20 to 25 mph; the driver torque breakpoints and the handoff are unchanged.
+# Angle steering cars that ask the EPS for full strength at every speed when the driver is not steering.
+# Why: at the default ceiling of 0.85 the Carnival's wheel reached only 76-95% of the commanded angle (less the faster
+# it went, from self-aligning torque), so the van turned less than requested and drifted toward the outside of curves.
+# Full strength above 20-25 mph (2026-12-17) brought that to 95-99% on the 2026-12-18 drive. Below 20 mph the 0.85
+# ceiling still held back tight low speed turns, where the tyres resist the most, so the ceiling is now 1.0 at all
+# speeds. The driver can still always overpower it: driver torque lowers the gain exactly as before (see below).
 FULL_STRENGTH_CARS = (CAR.KIA_CARNIVAL_4TH_GEN,)
-FULL_STRENGTH_SPEEDS = (8.9, 11.2)  # m/s
+
+# Driver torque breakpoints for FULL_STRENGTH_CARS, as (low speed, high speed) pairs over 2-11 m/s.
+# Why: with the default breakpoints a hand merely resting on the wheel (about 125-250 on this car) cut the gain to
+# 0.6 and turned the wheel icon gray, so a light touch weakened the steering mid-curve and a test wiggle met no
+# resistance. On the 2026-12-18 drive hands-off torque stayed under 120 for 95% of the time and the straight-road
+# average was -15, so the sensor is fine; the trips came from light contact. Full strength now holds up to 200-250
+# and the handoff starts at 250-300, matching STEER_THRESHOLD in values.py. A deliberate push still hands over:
+# the gain reaches its floor by 450-600, still below the default curve's 700 at speed.
+FIRM_HANDS_BP1 = (200, 250)  # full strength below this
+FIRM_HANDS_BP2 = (250, 300)  # shelf from here
+FIRM_HANDS_BP3 = (300, 350)  # shelf ends, fade to floor begins
+FIRM_HANDS_BP4 = (450, 600)  # floor (over 2-22 m/s)
 
 
 def get_baseline_safety_cp():
@@ -85,10 +98,8 @@ class DriverTorqueHold:
 
 def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, fast_handoff=False, full_strength=False):
   if lat_active:
-    if full_strength:
-      ceiling = np.interp(v_ego, [0.5, 1.5, *FULL_STRENGTH_SPEEDS], [1.0, 0.85, 0.85, 1.0])
-    else:
-      ceiling = np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
+    # FULL_STRENGTH_CARS: 1.0 at every speed (see the comment at FULL_STRENGTH_CARS)
+    ceiling = 1.0 if full_strength else np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
     shelf = np.interp(v_ego, [2, 11], [0.45, 0.6])
     floor = np.interp(v_ego, [2, 22], [0.1, 0.3])
     bp1 = np.interp(v_ego, [2, 11], [75, 125])
@@ -102,6 +113,12 @@ def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain,
       floor = 0.1
       bp3 = min(np.interp(v_ego, [2, 11], [205, 225]), bp3)
       bp4 = np.interp(v_ego, [2, 22], [290, 420])
+    if full_strength:
+      # Firm hands: resting hands keep full strength, a deliberate push still hands over (see FIRM_HANDS_BP1)
+      bp1 = np.interp(v_ego, [2, 11], FIRM_HANDS_BP1)
+      bp2 = np.interp(v_ego, [2, 11], FIRM_HANDS_BP2)
+      bp3 = np.interp(v_ego, [2, 11], FIRM_HANDS_BP3)
+      bp4 = np.interp(v_ego, [2, 22], FIRM_HANDS_BP4)
     target = np.interp(abs(steering_torque), [bp1, bp2, bp3, bp4], [ceiling, shelf, shelf, floor])
 
   else:

@@ -75,6 +75,11 @@ class CarControllerParams:
 
     if CP.steerControlType == CarParams.SteerControlType.angle:
       self.STEER_THRESHOLD = 175
+      # Why: on the Carnival a hand resting lightly on the wheel reads 175-250, which flagged the driver as steering
+      # (gray wheel icon) and cut steering strength mid-curve. 300 matches where the Carnival's torque reduction
+      # handoff starts (FIRM_HANDS_BP2 in carcontroller.py), so a deliberate push is still detected right away.
+      if CP.carFingerprint == CAR.KIA_CARNIVAL_4TH_GEN:
+        self.STEER_THRESHOLD = 300
 
 
 class HyundaiSafetyFlags(IntFlag):
@@ -604,7 +609,12 @@ class CAR(Platforms):
       HyundaiCarDocs("Kia Carnival (with HDA II) 2027", "Highway Driving Assist II", car_parts=CarParts.common([CarHarness.hyundai_q])),
       HyundaiCarDocs("Kia Carnival Hybrid (with HDA II) 2025-26", "Highway Driving Assist II", car_parts=CarParts.common([CarHarness.hyundai_q])),
     ],
-    CarSpecs(wheelbase=3.09, steerRatio=14.23),
+    # Why 17.5 and not the factory 14.23: the angle steering limits (lateral accel and jerk, here and in the panda)
+    # convert angle to curvature with this ratio. On the Carnival Hybrid HDA II the learned ratio is 17.4-18.5
+    # (18.3 on 2026-12-18), so with 14.23 the limits cut in about 22% below the intended 3.6 m/s^2 and the van ran
+    # out of room in 40-45 mph curves. 17.5 sits just under the learned value, so real lateral accel stays within
+    # the limit. Must match steer_ratio for model 12 in safety/modes/hyundai_canfd_angle_models.h.
+    CarSpecs(wheelbase=3.09, steerRatio=17.5),
     flags=HyundaiFlags.CANFD_RADAR_SCC,
   )
 
